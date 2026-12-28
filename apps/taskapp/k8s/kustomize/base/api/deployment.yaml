@@ -1,0 +1,48 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+spec:
+  replicas: 1
+  template:
+    spec:
+      initContainers:
+        # MySQL が接続を受け付けられるようになるまで待機し、起動直後のレースを防ぐ
+        - name: wait-for-mysql
+          image: busybox:1.36
+          command:
+            - "sh"
+            - "-c"
+            - "until nc -z mysql 3306; do echo 'waiting for mysql...'; sleep 2; done"
+      containers:
+        - name: nginx-api
+          image: ghcr.io/gihyodocker/taskapp-nginx-api:v0.1.0
+          env:
+            - name: NGINX_PORT
+              value: "80"
+            - name: SERVER_NAME
+              value: "nginx-api"
+            - name: BACKEND_HOST
+              value: "localhost:8180"
+            - name: BACKEND_MAX_FAILS
+              value: "3"
+            - name: BACKEND_FAIL_TIMEOUT
+              value: "10s"
+        - name: api
+          image: ghcr.io/gihyodocker/taskapp-api:v0.1.0
+          ports:
+            - containerPort: 8180
+          args:
+            - "server"
+            - "--config-file=/run/secrets/api/api-config.yaml"
+          volumeMounts:
+            - name: api-config
+              mountPath: "/var/run/secrets/api"
+              readOnly: true
+      volumes:
+        - name: api-config
+          secret:
+            secretName: api-config
+            items:
+              - key: api-config.yaml
+                path: api-config.yaml
